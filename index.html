@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Pastel Editor Pro - Sequence Search</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css" rel="stylesheet" />
+    <style>
+        :root {
+            --bg-body: #f0f7ff; 
+            --bg-editor: #ffffff;
+            --text-main: #2c3e50;
+            --accent: #007bff;
+            --accent-soft: #e3f2fd;
+            --toolbar-bg: #ffffff;
+            --shadow: 0 8px 24px rgba(149, 157, 165, 0.2);
+            --border-color: #d1d9e6;
+        }
+
+        body { 
+            font-family: 'Segoe UI', system-ui, sans-serif; 
+            margin: 0; background: var(--bg-body); 
+            color: var(--text-main); height: 100vh; 
+            display: flex; flex-direction: column; 
+            overflow: hidden;
+        }
+
+        .toolbar { 
+            background: var(--toolbar-bg); 
+            padding: 8px 25px; 
+            display: flex; justify-content: space-between; align-items: center; 
+            border-bottom: 1px solid var(--border-color);
+            z-index: 10;
+            gap: 20px;
+        }
+
+        .logo { font-weight: 800; font-size: 1.1rem; color: var(--accent); flex-shrink: 0; }
+
+        .search-container {
+            flex-grow: 1;
+            max-width: 550px;
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        #search-input {
+            width: 100%;
+            padding: 6px 12px;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            font-size: 14px;
+            outline: none;
+        }
+
+        #search-input:focus { border-color: var(--accent); }
+
+        .nav-buttons {
+            display: flex;
+            gap: 2px;
+        }
+
+        .nav-btn {
+            background: white;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            cursor: pointer;
+            padding: 4px 8px;
+            font-size: 12px;
+            color: var(--text-main);
+            transition: all 0.2s;
+        }
+
+        .nav-btn:hover { background: var(--accent-soft); border-color: var(--accent); }
+
+        #search-results {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: white;
+            border: 1px solid var(--border-color);
+            border-radius: 0 0 8px 8px;
+            max-height: 200px;
+            overflow-y: auto;
+            box-shadow: var(--shadow);
+            display: none;
+            z-index: 100;
+        }
+
+        .result-item {
+            padding: 8px 12px;
+            font-size: 12px;
+            cursor: pointer;
+            border-bottom: 1px solid #f0f0f0;
+        }
+
+        .result-item:hover, .result-item.active { background: var(--accent-soft); }
+        .result-item b { color: var(--accent); background: #fff9c4; border-radius: 2px; }
+
+        #main-container {
+            flex-grow: 1; 
+            margin: 15px 25px 10px 25px;
+            display: flex;
+            background: var(--bg-editor);
+            box-shadow: var(--shadow);
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid var(--border-color);
+        }
+
+        #editor-pane { flex: 1; position: relative; border-right: 1px solid var(--border-color); }
+        #preview-pane { flex: 1; background: white; display: flex; flex-direction: column; }
+
+        iframe { width: 100%; height: 100%; border: none; }
+
+        /* CORREÇÃO DEFINITIVA DA DUPLICAÇÃO */
+        #code-output, #editor {
+            position: absolute; 
+            top: 0; left: 0; width: 100%; height: 100%;
+            margin: 0; 
+            padding: 25px; 
+            box-sizing: border-box;
+            font-family: 'Consolas', 'Monaco', 'Andale Mono', 'Ubuntu Mono', monospace; 
+            font-size: 14px; 
+            line-height: 1.5; /* Ajustado para padrão Prism */
+            white-space: pre; 
+            word-wrap: normal;
+            overflow: auto;
+            tab-size: 4;
+            border: none;
+        }
+
+        #editor { 
+            background: transparent; 
+            color: rgba(0,0,0,0.8); /* Texto visível mas permite ver o realce */
+            caret-color: #000; 
+            resize: none; 
+            outline: none; 
+            z-index: 2; 
+            -webkit-text-fill-color: transparent; /* Esconde o texto mas mantém a seleção nativa */
+        }
+
+        #code-output { 
+            z-index: 1; 
+            background: #ffffff !important; 
+            pointer-events: none; /* Ignora cliques para não atrapalhar a seleção */
+            user-select: none;    /* Impede que o texto de fundo seja selecionado */
+        }
+
+        #highlight-content {
+            font-weight: bold !important;
+        }
+
+        .status-bar {
+            padding: 5px 30px 15px 30px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.75rem;
+            color: #666;
+        }
+
+        #status-badge {
+            background: var(--accent-soft); color: var(--accent); 
+            padding: 2px 8px; border-radius: 4px; font-weight: bold;
+        }
+
+        /* Estilos de Token para alinhar com o bold do editor */
+        .token { font-weight: bold; }
+        .token.function { color: #d73a49; } 
+        .token.keyword { color: #005cc5; }  
+        .token.string { color: #032f62; }   
+        .token.tag { color: #22863a; }      
+        .token.attr-name { color: #6f42c1; } 
+    </style>
+</head>
+<body>
+
+<div class="toolbar">
+    <div class="logo">PastelEditor.</div>
+    
+    <div class="search-container">
+        <input type="text" id="search-input" placeholder="Buscar sequência de caracteres..." autocomplete="off">
+        <div class="nav-buttons">
+            <button class="nav-btn" onclick="navegar(-1)" title="Anterior">▲</button>
+            <button class="nav-btn" onclick="navegar(1)" title="Próximo">▼</button>
+        </div>
+        <div id="search-results"></div>
+    </div>
+
+    <div style="display: flex; gap: 10px; align-items: center;">
+        <span style="font-size: 0.7em; opacity: 0.6;">[Enter Num] Salvar Direto</span>
+        <span id="status-badge">version_1.html</span>
+    </div>
+</div>
+
+<div id="main-container">
+    <div id="editor-pane">
+        <pre id="code-output" class="language-html"><code id="highlight-content" class="language-html"></code></pre>
+        <textarea id="editor" spellcheck="false" placeholder="Comece a digitar ou arraste um arquivo HTML aqui..."></textarea>
+    </div>
+    <div id="preview-pane">
+        <iframe id="live-preview"></iframe>
+    </div>
+</div>
+
+<div class="status-bar">
+    <div id="char-count">Caracteres: 0</div>
+    <div>Busca por sequência ativada. Numpad Enter salva em Downloads.</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-markup.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-css.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-javascript.min.js"></script>
+
+<script>
+    let contadorVersao = 1;
+    let matchesAtuais = [];
+    let indiceMatch = -1;
+
+    const editor = document.getElementById('editor');
+    const highlight = document.getElementById('highlight-content');
+    const badge = document.getElementById('status-badge');
+    const outputLayer = document.getElementById('code-output');
+    const preview = document.getElementById('live-preview');
+    const charCount = document.getElementById('char-count');
+    const searchInput = document.getElementById('search-input');
+    const searchResults = document.getElementById('search-results');
+
+    function atualizarTudo() {
+        const texto = editor.value;
+        highlight.textContent = texto;
+        Prism.highlightElement(highlight);
+        const blob = new Blob([texto], { type: 'text/html' });
+        preview.src = URL.createObjectURL(blob);
+        charCount.innerText = `Caracteres: ${texto.length}`;
+    }
+
+    function escapeRegExp(string) {
+        return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    searchInput.addEventListener('input', () => {
+        const termo = searchInput.value;
+        const termoBusca = termo.toLowerCase();
+        const texto = editor.value;
+        const textoBusca = texto.toLowerCase();
+        
+        searchResults.innerHTML = '';
+        matchesAtuais = [];
+        indiceMatch = -1;
+        
+        if (!termo) {
+            searchResults.style.display = 'none';
+            return;
+        }
+
+        let index = textoBusca.indexOf(termoBusca);
+        while (index !== -1) {
+            const linha = texto.substring(0, index).split('\n').length;
+            const trecho = texto.substring(Math.max(0, index - 15), Math.min(texto.length, index + termo.length + 15));
+            matchesAtuais.push({ index, linha, trecho });
+            index = textoBusca.indexOf(termoBusca, index + 1);
+            if (matchesAtuais.length > 200) break;
+        }
+
+        if (matchesAtuais.length > 0) {
+            searchResults.style.display = 'block';
+            const regexDestaque = new RegExp(escapeRegExp(termo), 'gi');
+            
+            matchesAtuais.forEach((m, i) => {
+                const item = document.createElement('div');
+                item.className = 'result-item';
+                item.id = `match-${i}`;
+                item.innerHTML = `Linha ${m.linha}: ...${m.trecho.replace(regexDestaque, '<b>$&</b>')}...`;
+                item.onclick = () => {
+                    indiceMatch = i;
+                    irPara(m.index, termo.length, false);
+                };
+                searchResults.appendChild(item);
+            });
+        } else {
+            searchResults.style.display = 'none';
+        }
+    });
+
+    searchInput.addEventListener('keydown', (e) => {
+        if (matchesAtuais.length === 0) return;
+        if (e.key === 'ArrowDown') { e.preventDefault(); navegar(1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); navegar(-1); }
+        else if (e.key === 'Enter') { searchResults.style.display = 'none'; }
+    });
+
+    function navegar(direcao) {
+        if (matchesAtuais.length === 0) return;
+        indiceMatch += direcao;
+        if (indiceMatch >= matchesAtuais.length) indiceMatch = 0;
+        if (indiceMatch < 0) indiceMatch = matchesAtuais.length - 1;
+
+        const match = matchesAtuais[indiceMatch];
+        const termoLen = searchInput.value.length;
+        
+        document.querySelectorAll('.result-item').forEach(el => el.classList.remove('active'));
+        const activeItem = document.getElementById(`match-${indiceMatch}`);
+        if (activeItem) {
+            activeItem.classList.add('active');
+            activeItem.scrollIntoView({ block: 'nearest' });
+        }
+        irPara(match.index, termoLen, false);
+    }
+
+    function irPara(posicao, tamanho, fecharLista = true) {
+        editor.focus();
+        editor.setSelectionRange(posicao, posicao + tamanho);
+        const lineheight = 21; 
+        const linhasAteLa = editor.value.substring(0, posicao).split('\n').length;
+        editor.scrollTop = (linhasAteLa - 5) * lineheight; 
+        
+        const textoAteLa = editor.value.substring(0, posicao);
+        const ultimaLinha = textoAteLa.split('\n').pop();
+        editor.scrollLeft = ultimaLinha.length * 8;
+
+        if (fecharLista) searchResults.style.display = 'none';
+    }
+
+    editor.addEventListener('scroll', () => {
+        outputLayer.scrollTop = editor.scrollTop;
+        outputLayer.scrollLeft = editor.scrollLeft;
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.search-container')) searchResults.style.display = 'none';
+    });
+
+    editor.addEventListener('input', atualizarTudo);
+
+    if (localStorage.getItem('contagem_v')) {
+        contadorVersao = parseInt(localStorage.getItem('contagem_v'));
+        badge.innerText = `version_${contadorVersao}.html`;
+    }
+
+    window.addEventListener('keydown', (e) => {
+        if (e.code === "NumpadEnter") {
+            e.preventDefault();
+            salvarArquivo();
+        }
+    });
+
+    function salvarArquivo() {
+        const conteudo = editor.value;
+        const nomeArquivo = `version_${contadorVersao}.html`;
+        const blob = new Blob([conteudo], { type: 'text/html' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nomeArquivo;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        contadorVersao++;
+        localStorage.setItem('contagem_v', contadorVersao);
+        badge.innerText = `version_${contadorVersao}.html`;
+    }
+
+    document.body.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+    });
+
+    document.body.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            const file = e.dataTransfer.files[0];
+            if (file.type.match('text.*') || file.name.endsWith('.html') || file.name.endsWith('.htm')) {
+                const reader = new FileReader();
+                reader.onload = (eventoLeitura) => {
+                    editor.value = eventoLeitura.target.result;
+                    atualizarTudo();
+                };
+                reader.readAsText(file);
+            } else {
+                alert('Por favor, solte apenas arquivos HTML ou de texto.');
+            }
+        }
+    });
+
+    atualizarTudo();
+</script>
+
+</body>
+</html>
